@@ -65,6 +65,8 @@ hotkey.brightnessUp=Ctrl+Alt+PageUp
 hotkey.brightnessDown=Ctrl+Alt+PageDown
 hotkey.flyout=Ctrl+Alt+Shift+M
 hotkey.monitorOff=
+# Windows HDR ieslēgt/izslēgt (pēc izslēgšanas ielādē kalibrāciju)
+hotkey.hdr=Ctrl+Alt+Shift+H
 # Presetu taustiņi: hotkey.preset.<nosaukums>=...
 hotkey.preset.Diena=Ctrl+Alt+1
 hotkey.preset.Nakts=Ctrl+Alt+2

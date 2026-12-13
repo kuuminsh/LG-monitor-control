@@ -347,6 +347,7 @@ namespace MonCtl
                 else if (key.Equals("brightnessDown", StringComparison.OrdinalIgnoreCase)) action = delegate { StepBrightness(-step); };
                 else if (key.Equals("flyout", StringComparison.OrdinalIgnoreCase)) action = ShowFlyout;
                 else if (key.Equals("monitorOff", StringComparison.OrdinalIgnoreCase)) action = MonitorsOff;
+                else if (key.Equals("hdr", StringComparison.OrdinalIgnoreCase)) action = ToggleHdr;
                 else if (key.IndexOf('.') > 0 && ChoiceGroup.Find(key.Substring(0, key.IndexOf('.'))) != null)
                 {
                     var group = ChoiceGroup.Find(key.Substring(0, key.IndexOf('.')));
@@ -388,6 +389,44 @@ namespace MonCtl
         [DllImport("user32.dll")] static extern IntPtr PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
         /// <summary>Izslēdz ekrānus caur Windows (kā pēc dīkstāves), nevis caur DDC. Pamostas no peles/klaviatūras.</summary>
+        // ---------- Windows HDR ----------
+
+        volatile bool _hdrBusy;
+
+        public Hdr.State HdrState()
+        {
+            var list = _monitors;
+            int m = SelectedMonitor;
+            return m < list.Count ? Hdr.Get(list[m].Device) : Hdr.State.Unknown;
+        }
+
+        public void ToggleHdr()
+        {
+            var list = _monitors;
+            int m = SelectedMonitor;
+            if (m >= list.Count || _hdrBusy) return;
+            string dev = list[m].Device;
+            var st = Hdr.Get(dev);
+            if (st != Hdr.State.On && st != Hdr.State.Off) { _osd.ShowText("HDR šim displejam nav pieejams"); return; }
+            bool on = st != Hdr.State.On;
+            _hdrBusy = true;
+            _osd.ShowText(on ? "Ieslēdz HDR…" : "Izslēdz HDR…");
+            var th = new Thread(delegate ()
+            {
+                string msg;
+                try { Hdr.Switch(dev, on, out msg); }
+                catch (Exception ex) { msg = "HDR kļūda: " + ex.Message; }
+                UI(delegate
+                {
+                    _hdrBusy = false;
+                    _osd.ShowText(msg);
+                    if (_flyout.Visible) _flyout.ReloadValues();
+                });
+            });
+            th.IsBackground = true;
+            th.Start();
+        }
+
         void MonitorsOff()
         {
             PostMessage(new IntPtr(0xFFFF), 0x0112 /*WM_SYSCOMMAND*/, new IntPtr(0xF170) /*SC_MONITORPOWER*/, new IntPtr(2));
@@ -513,6 +552,11 @@ namespace MonCtl
             inputs.Enabled = _usbAvailable;
             if (!_usbAvailable) inputs.ToolTipText = "Vajag monitora USB kabeli (LG HID I2C)";
             menu.Items.Add(inputs);
+            var hdrState = HdrState();
+            var hdr = new ToolStripMenuItem("HDR (Windows)", null, delegate { ToggleHdr(); });
+            hdr.Checked = hdrState == Hdr.State.On;
+            hdr.Enabled = hdrState == Hdr.State.On || hdrState == Hdr.State.Off;
+            menu.Items.Add(hdr);
             menu.Items.Add("Izslēgt ekrānus", null, delegate { MonitorsOff(); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Papildu (VCP kodi)…", null, delegate { OpenAdvanced(); });

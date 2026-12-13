@@ -58,6 +58,31 @@ namespace MonCtl
                 if (mon < 0 || mon >= monitors.Count) { Console.Error.WriteLine("Monitors nr. " + (mon + 1) + " nav atrasts."); return 2; }
                 var mtr = monitors[mon];
 
+                if (cmd == "hdr")
+                {
+                    var st = Hdr.Get(mtr.Device);
+                    string arg = args.Count > 1 ? args[1].ToLowerInvariant() : "";
+                    if (arg == "calibrate")
+                    {
+                        string cal = Hdr.LoadCalibration(mtr.Device);
+                        Console.WriteLine(cal ?? "Profilam nav kalibrācijas līkņu — ielādētas lineāras.");
+                        return 0;
+                    }
+                    if (arg == "")
+                    {
+                        Console.WriteLine("HDR: " + (st == Hdr.State.On ? "ieslēgts" : st == Hdr.State.Off ? "izslēgts" :
+                            st == Hdr.State.NotSupported ? "netiek atbalstīts" : "nezināms") + "  (" + mtr.Device + ")");
+                        return 0;
+                    }
+                    if (st == Hdr.State.NotSupported || st == Hdr.State.Unknown) { Console.Error.WriteLine("Šim displejam HDR nav pieejams."); return 2; }
+                    bool on = arg == "on" ? true : arg == "off" ? false : st != Hdr.State.On;
+                    if (arg != "on" && arg != "off" && arg != "toggle") { Usage(); return 1; }
+                    string msg;
+                    bool done = Hdr.Switch(mtr.Device, on, out msg);
+                    Console.WriteLine(msg);
+                    return done ? 0 : 3;
+                }
+
                 if (cmd == "preset")
                 {
                     if (args.Count < 2) { Usage(); return 1; }
@@ -264,6 +289,8 @@ namespace MonCtl
   MonCtlCli preset <nosaukums>        preset no settings.ini
   MonCtlCli gamemode [nosaukums]      LG Game Mode (bez nosaukuma — pašreizējais)
   MonCtlCli colortemp [nosaukums]     Color temp: Custom, Warm, Medium, Cool
+  MonCtlCli hdr [on|off|toggle]       Windows HDR (bez argumenta — stāvoklis); pēc izslēgšanas ielādē kalibrāciju
+  MonCtlCli hdr calibrate             ielādē displeja profila kalibrācijas līknes (vcgt)
   MonCtlCli get <kods>                jebkurš VCP kods (hex)
   MonCtlCli set <kods> <vērtība>      riskantiem kodiem vajag --force
   MonCtlCli dump                      visi kodi, uz kuriem monitors atbild

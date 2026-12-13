@@ -44,6 +44,8 @@ namespace MonCtl
             public readonly Dictionary<uint, Button> Buttons = new Dictionary<uint, Button>();
         }
         readonly List<GroupUi> _groups = new List<GroupUi>();
+        Label _hdrLabel;
+        Button _hdrButton;
         readonly Label _inputsLabel;
         readonly FlowLayoutPanel _inputs;
         readonly FlowLayoutPanel _saveRow;
@@ -127,6 +129,13 @@ namespace MonCtl
                 ui.Panel = panel;
                 _groups.Add(ui);
             }
+
+            _hdrLabel = MakeLabel("HDR (Windows)", Theme.Dim);
+            _hdrLabel.Margin = new Padding(0, S(8), 0, S(4));
+            _root.Controls.Add(_hdrLabel);
+            _hdrButton = MakeButton("HDR");
+            _hdrButton.Click += delegate { _app.ToggleHdr(); };
+            _root.Controls.Add(_hdrButton);
 
             _inputsLabel = MakeLabel("Ievade  (caur USB)", Theme.Dim);
             _inputsLabel.Margin = new Padding(0, S(8), 0, S(4));
@@ -458,8 +467,18 @@ namespace MonCtl
             ReloadValues();
         }
 
+        void UpdateHdr()
+        {
+            var st = _app.HdrState();
+            bool avail = st == Hdr.State.On || st == Hdr.State.Off;
+            _hdrLabel.Visible = _hdrButton.Visible = avail;
+            _hdrButton.Text = st == Hdr.State.On ? "Ieslēgts" : "Izslēgts";
+            _hdrButton.ForeColor = st == Hdr.State.On ? Theme.Accent : Theme.Fg;
+        }
+
         public void ReloadValues()
         {
+            UpdateHdr();
             if (_app.MonitorNames.Count == 0)
             {
                 _status.Text = "Neviens monitors neatbalsta DDC/CI. Monitora izvēlnē ieslēdz DDC/CI.";

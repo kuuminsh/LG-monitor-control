@@ -47,6 +47,7 @@ Default hotkeys, which you can change in `%APPDATA%\MonCtl\settings.ini`:
 |---|---|
 | Ctrl+Alt+PageUp / PageDown | brightness ±10 |
 | Ctrl+Alt+Shift+M | open the panel |
+| Ctrl+Alt+Shift+H | turn Windows HDR on/off |
 | Ctrl+Alt+1 / 2 | presets "Diena" (day) / "Nakts" (night) |
 
 ### Presets
@@ -65,6 +66,7 @@ bin\MonCtlCli.exe get 12
 bin\MonCtlCli.exe gamemode           # show current
 bin\MonCtlCli.exe gamemode FPS
 bin\MonCtlCli.exe colortemp Warm
+bin\MonCtlCli.exe hdr toggle
 bin\MonCtlCli.exe dump
 bin\MonCtlCli.exe watch 300          # print every VCP code that changes (read-only)
 bin\MonCtlCli.exe input "HDMI 1"     # via USB
@@ -89,6 +91,13 @@ These were mapped by changing each setting in the monitor's OSD while `MonCtlCli
 - Add more modes in `settings.ini` as `gamemode.<name>=<number>` or `colortemp.<name>=<number>`. To find a mode's number, select it in the OSD and run `MonCtlCli gamemode`.
 - Toggling Adaptive-Sync (or Dual-Mode) restarts the DisplayPort link, and Windows briefly treats the monitor as unplugged. With a second display attached, the desktop and cursor jump there for a moment. MonCtl notices the dropped link and finds the monitor again.
 - Heavy DDC traffic over the video cable makes the USB bridge stop responding, because both share the monitor's DDC bus.
+
+## Windows HDR and calibration
+
+The panel, the tray menu, `hotkey.hdr` and `MonCtlCli hdr [on|off|toggle]` turn Windows HDR on and off for the selected display
+(DisplayConfig API, the same switch as in Windows Settings). Windows does not use a calibration profile's video card curves (`vcgt`)
+in HDR, so when HDR is turned **off** MonCtl loads them again from the display's colour profile
+(for example a Spyder/DisplayCAL calibration). `MonCtlCli hdr calibrate` loads them on demand.
 
 ## Safety
 
