@@ -68,6 +68,77 @@ namespace MonCtl
                     return ok ? 0 : 3;
                 }
 
+                var group = ChoiceGroup.Find(cmd);
+                if (group != null)
+                {
+                    var choices = Settings.Load().Choices(group);
+                    if (args.Count < 2)
+                    {
+                        uint cur, max;
+                        string now = Ddc.TryGet(mtr, group.Code, out cur, out max) ? cur.ToString() : "neatbild";
+                        foreach (var ch in choices) if (now == ch.Value.ToString()) now += " (" + ch.Key + ")";
+                        Console.WriteLine(group.Title + " — pašreizējais: " + now);
+                        foreach (var ch in choices) Console.WriteLine("  " + ch.Key + " = " + ch.Value);
+                        return 0;
+                    }
+                    string want = string.Join(" ", args.GetRange(1, args.Count - 1).ToArray());
+                    foreach (var ch in choices)
+                    {
+                        if (!ch.Key.Equals(want, StringComparison.OrdinalIgnoreCase) &&
+                            !ch.Key.Replace(" ", "").Equals(want.Replace(" ", ""), StringComparison.OrdinalIgnoreCase)) continue;
+                        if (!Ddc.TrySet(mtr, group.Code, ch.Value)) { Console.Error.WriteLine("Neizdevās."); return 3; }
+                        Console.WriteLine(group.Title + ": " + ch.Key);
+                        return 0;
+                    }
+                    Console.Error.WriteLine("Nezināma vērtība '" + want + "'. Pieejamās: MonCtlCli " + group.Key);
+                    return 1;
+                }
+
+                if (cmd == "watch")
+                {
+                    // Tikai lasīšana: atrod kodus, uz kuriem monitors atbild, un ziņo par katru izmaiņu.
+                    // Noder, lai noskaidrotu, kurš kods atbilst kuram OSD iestatījumam.
+                    int seconds = 300;
+                    if (args.Count > 1) int.TryParse(args[1], out seconds);
+                    Console.WriteLine("Meklē kodus, uz kuriem monitors atbild (~15 s)...");
+                    var codes = new List<byte>();
+                    var last = new Dictionary<byte, uint>();
+                    for (int c = 0; c <= 0xFF; c++)
+                    {
+                        uint cur, max;
+                        if (Ddc.IsBlocked((byte)c) || !Ddc.TryGet(mtr, (byte)c, out cur, out max)) continue;
+                        codes.Add((byte)c);
+                        last[(byte)c] = cur;
+                    }
+                    Console.WriteLine(codes.Count + " kodi. Novēro " + seconds + " s — maini iestatījumus monitora OSD.");
+                    var end = DateTime.Now.AddSeconds(seconds);
+                    while (DateTime.Now < end)
+                    {
+                        int failsInRow = 0;
+                        foreach (var vc in codes)
+                        {
+                            uint cur, max;
+                            if (!Ddc.TryGet(mtr, vc, out cur, out max))
+                            {
+                                // Pēc signāla pārstartēšanas (piem. Adaptive-Sync, Dual-Mode) vecais rokturis vairs nestrādā.
+                                if (++failsInRow < 3) continue;
+                                Console.WriteLine(string.Format("{0:HH:mm:ss}  monitors neatbild — meklē no jauna", DateTime.Now));
+                                Ddc.Release(monitors);
+                                Thread.Sleep(1000);
+                                monitors = Ddc.Enumerate();
+                                mtr = mon < monitors.Count ? monitors[mon] : null;
+                                break;
+                            }
+                            failsInRow = 0;
+                            if (cur == last[vc]) continue;
+                            Console.WriteLine(string.Format("{0:HH:mm:ss}  0x{1:X2}  {2} -> {3}   (0x{4:X} -> 0x{5:X})  {6}",
+                                DateTime.Now, vc, last[vc], cur, last[vc], cur, Ddc.NameOf(vc)));
+                            last[vc] = cur;
+                        }
+                    }
+                    return 0;
+                }
+
                 if (cmd == "dump")
                 {
                     for (int c = 0; c <= 0xFF; c++)
@@ -191,9 +262,12 @@ namespace MonCtl
   MonCtlCli contrast   [v|+n|-n]
   MonCtlCli volume     [v|+n|-n]
   MonCtlCli preset <nosaukums>        preset no settings.ini
+  MonCtlCli gamemode [nosaukums]      LG Game Mode (bez nosaukuma — pašreizējais)
+  MonCtlCli colortemp [nosaukums]     Color temp: Custom, Warm, Medium, Cool
   MonCtlCli get <kods>                jebkurš VCP kods (hex)
   MonCtlCli set <kods> <vērtība>      riskantiem kodiem vajag --force
   MonCtlCli dump                      visi kodi, uz kuriem monitors atbild
+  MonCtlCli watch [sekundes]          rāda kodus, kas mainās (maini OSD iestatījumus)
 
   Caur monitora USB kabeli (LG HID I2C tilts):
   MonCtlCli input                     ievades no settings.ini

@@ -5,6 +5,43 @@ using System.Text;
 
 namespace MonCtl
 {
+    /// <summary>Iestatījums ar dažām nosauktām vērtībām vienā VCP kodā (pogas panelī, izvēlne, karstie taustiņi, CLI).</summary>
+    public sealed class ChoiceGroup
+    {
+        public readonly string Key;   // ini prefikss un CLI komanda
+        public readonly string Title; // virsraksts panelī
+        public readonly byte Code;
+        readonly string[] _names;
+        readonly uint[] _values;
+
+        public ChoiceGroup(string key, string title, byte code, string[] names, uint[] values)
+        {
+            Key = key; Title = title; Code = code; _names = names; _values = values;
+        }
+
+        public List<KeyValuePair<string, uint>> Defaults()
+        {
+            var list = new List<KeyValuePair<string, uint>>();
+            for (int i = 0; i < _names.Length; i++) list.Add(new KeyValuePair<string, uint>(_names[i], _values[i]));
+            return list;
+        }
+
+        /// <summary>Pārbaudīts uz LG 32GX850A (rakstot monitors nolasot atgriež to pašu numuru; OSD apstiprināja).</summary>
+        public static readonly ChoiceGroup[] All =
+        {
+            new ChoiceGroup("gamemode", "Game Mode", 0x15,
+                new[] { "Gamer 1", "Gamer 2", "FPS", "Personalized" }, new uint[] { 45, 46, 30, 65 }),
+            new ChoiceGroup("colortemp", "Color temp", 0x14,
+                new[] { "Custom", "Warm", "Medium", "Cool" }, new uint[] { 11, 3, 5, 9 }),
+        };
+
+        public static ChoiceGroup Find(string key)
+        {
+            foreach (var g in All) if (g.Key.Equals(key, StringComparison.OrdinalIgnoreCase)) return g;
+            return null;
+        }
+    }
+
     /// <summary>
     /// Vienkāršs key=value fails %APPDATA%\MonCtl\settings.ini.
     /// Komentāri un rindu secība tiek saglabāti, lai failu var droši labot ar roku.
@@ -38,6 +75,21 @@ hotkey.preset.Nakts=Ctrl+Alt+2
 input.DisplayPort=D0
 input.HDMI 1=90
 input.HDMI 2=91
+
+# LG Game Mode (VCP 15, vērtība decimāla). Uz 32GX850A: Gamer 1=45, Gamer 2=46, FPS=30, Personalized Picture=65.
+# Citu režīmu numurus var noskaidrot: MonCtlCli gamemode (rāda pašreizējo), pārslēdzot režīmu OSD.
+# Karstie taustiņi: hotkey.gamemode.<nosaukums>=Ctrl+Alt+F5
+gamemode.Gamer 1=45
+gamemode.Gamer 2=46
+gamemode.FPS=30
+gamemode.Personalized=65
+
+# Color temp (VCP 14, vērtība decimāla). Uz 32GX850A: Custom=11, Warm=3, Medium=5, Cool=9. Manual no datora nav ieslēdzams.
+# Karstie taustiņi: hotkey.colortemp.<nosaukums>=...
+colortemp.Custom=11
+colortemp.Warm=3
+colortemp.Medium=5
+colortemp.Cool=9
 
 # Kurus VCP kodus (hex) saglabā, spiežot '+ Saglabāt' (10=spilgtums, 12=kontrasts, 62=skaļums, 87=asums)
 presetCodes=10,12
@@ -181,6 +233,22 @@ preset.Nakts=10:25,12:60
                 list.Add(new KeyValuePair<string, uint>("HDMI 2", 0x91));
             }
             return list;
+        }
+
+        /// <summary>
+        /// Izvēļu grupas (Game Mode, Color temp): ini rindas &lt;key&gt;.&lt;nosaukums&gt;=&lt;decimāla vērtība&gt;.
+        /// Ja ini failā grupai nav nevienas rindas, tiek lietotas uz 32GX850A pārbaudītās.
+        /// </summary>
+        public List<KeyValuePair<string, uint>> Choices(ChoiceGroup group)
+        {
+            var list = new List<KeyValuePair<string, uint>>();
+            foreach (var kv in WithPrefix(group.Key + "."))
+            {
+                uint v;
+                if (uint.TryParse(kv.Value.Trim(), out v) && v <= 0xFFFF)
+                    list.Add(new KeyValuePair<string, uint>(kv.Key, v));
+            }
+            return list.Count > 0 ? list : group.Defaults();
         }
 
         public List<byte> PresetCodes()

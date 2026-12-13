@@ -36,6 +36,13 @@ namespace MonCtl
         readonly ComboBox _monitorBox;
         readonly List<Row> _rows = new List<Row>();
         readonly FlowLayoutPanel _presets;
+        sealed class GroupUi
+        {
+            public ChoiceGroup Group;
+            public FlowLayoutPanel Panel;
+            public readonly Dictionary<uint, Button> Buttons = new Dictionary<uint, Button>();
+        }
+        readonly List<GroupUi> _groups = new List<GroupUi>();
         readonly Label _inputsLabel;
         readonly FlowLayoutPanel _inputs;
         readonly FlowLayoutPanel _saveRow;
@@ -100,6 +107,25 @@ namespace MonCtl
             AddRow("Spilgtums", Ddc.Brightness);
             AddRow("Kontrasts", Ddc.Contrast);
             AddRow("Skaļums", Ddc.Volume);
+
+            foreach (var g in ChoiceGroup.All)
+            {
+                var label = MakeLabel(g.Title, Theme.Dim);
+                label.Margin = new Padding(0, S(8), 0, S(4));
+                _root.Controls.Add(label);
+                var panel = new FlowLayoutPanel();
+                panel.AutoSize = true;
+                panel.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+                panel.WrapContents = true;
+                panel.MaximumSize = new Size(_w, 0);
+                panel.MinimumSize = new Size(_w, 0);
+                panel.Margin = Padding.Empty;
+                _root.Controls.Add(panel);
+                var ui = new GroupUi();
+                ui.Group = g;
+                ui.Panel = panel;
+                _groups.Add(ui);
+            }
 
             _inputsLabel = MakeLabel("Ievade  (caur USB)", Theme.Dim);
             _inputsLabel.Margin = new Padding(0, S(8), 0, S(4));
@@ -267,6 +293,34 @@ namespace MonCtl
             FitSize();
         }
 
+        void RebuildGroups()
+        {
+            foreach (var g in _groups)
+            {
+                var ui = g;
+                ui.Panel.SuspendLayout();
+                foreach (Control c in ui.Panel.Controls) c.Dispose();
+                ui.Panel.Controls.Clear();
+                ui.Buttons.Clear();
+                foreach (var ch in _app.Settings.Choices(ui.Group))
+                {
+                    string n = ch.Key; uint v = ch.Value;
+                    var b = MakeButton(n);
+                    b.Click += delegate { Highlight(ui, v); _app.SetChoice(ui.Group, n, v); };
+                    ui.Panel.Controls.Add(b);
+                    ui.Buttons[v] = b;
+                }
+                ui.Panel.ResumeLayout();
+            }
+        }
+
+        /// <summary>Aktīvā izvēle ar akcenta krāsu.</summary>
+        static void Highlight(GroupUi ui, uint current)
+        {
+            foreach (var kv in ui.Buttons)
+                kv.Value.ForeColor = kv.Key == current ? Theme.Accent : Theme.Fg;
+        }
+
         void RebuildInputs()
         {
             _inputs.SuspendLayout();
@@ -288,6 +342,7 @@ namespace MonCtl
 
         public void RebuildPresets()
         {
+            RebuildGroups();
             RebuildInputs();
             _presets.SuspendLayout();
             foreach (Control c in _presets.Controls) c.Dispose();
@@ -366,16 +421,21 @@ namespace MonCtl
             int failed = 0;
             var codes = new List<byte>();
             foreach (var r in _rows) codes.Add(r.Code);
+            int sliderCount = codes.Count;
+            foreach (var g in _groups) codes.Add(g.Group.Code);
             _app.ReadValues(_app.SelectedMonitor, codes,
                 delegate (byte code, bool ok, uint cur, uint max)
                 {
+                    bool isGroup = false;
+                    foreach (var g in _groups) if (g.Group.Code == code) { isGroup = true; if (ok) Highlight(g, cur); }
+                    if (isGroup) return;
                     if (!ok) failed++;
                     ExternalUpdate(code, cur, max, ok);
                 },
                 delegate
                 {
                     _status.Text = failed == 0 ? ""
-                        : failed == codes.Count ? "Monitors neatbild. Pārbaudi, vai monitora izvēlnē ir ieslēgts DDC/CI."
+                        : failed == sliderCount ? "Monitors neatbild. Pārbaudi, vai monitora izvēlnē ir ieslēgts DDC/CI."
                         : "Daļu vērtību monitors neatbalsta.";
                     // bultiņas / ritenītis uzreiz maina spilgtumu
                     if (Visible && _rows[0].Bar.Enabled && !_saveName.Focused) _rows[0].Bar.Focus();

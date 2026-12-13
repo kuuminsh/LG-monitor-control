@@ -130,6 +130,38 @@ namespace MonCtl
             });
         }
 
+        DateTime _lastReacquire = DateTime.MinValue;
+
+        /// <summary>
+        /// Tikai DDC pavedienā. Pēc signāla pārstartēšanas (Adaptive-Sync, Dual-Mode, ievades maiņa)
+        /// Windows monitora rokturis var kļūt nederīgs, lai gan DisplaySettingsChanged nenotiek.
+        /// Tad monitorus atrod no jauna (ne biežāk kā reizi 3 s).
+        /// </summary>
+        bool Reacquire()
+        {
+            if ((DateTime.UtcNow - _lastReacquire).TotalSeconds < 3) return false;
+            _lastReacquire = DateTime.UtcNow;
+            var old = _monitors;
+            var found = Ddc.Enumerate();
+            _monitors = found;
+            Ddc.Release(old);
+            _cache.Clear();
+            var names = new List<string>();
+            foreach (var m in found) names.Add(m.Name);
+            UI(delegate { _monitorNames = names; });
+            return true;
+        }
+
+        /// <summary>Izpilda DDC darbību; ja neizdodas, vienreiz atrod monitoru no jauna un mēģina vēlreiz.</summary>
+        bool WithMonitor(int mon, Func<PhysMon, bool> op)
+        {
+            var m = Mon(mon);
+            if (m != null && op(m)) return true;
+            if (!Reacquire()) return false;
+            m = Mon(mon);
+            return m != null && op(m);
+        }
+
         void OnDisplayChanged(object sender, EventArgs e) { RefreshMonitors(null); }
 
         void OnPowerChanged(object sender, PowerModeChangedEventArgs e)
@@ -143,11 +175,11 @@ namespace MonCtl
             var list = new List<byte>(codes);
             _worker.Post(delegate
             {
-                var m = Mon(mon);
                 foreach (var code in list)
                 {
                     uint cur = 0, max = 0;
-                    bool ok = m != null && Ddc.TryGet(m, code, out cur, out max);
+                    byte k = code;
+                    bool ok = WithMonitor(mon, delegate (PhysMon m) { return Ddc.TryGet(m, k, out cur, out max); });
                     if (ok) _cache[mon + ":" + code] = new[] { cur, max };
                     byte c = code; uint cu = cur, mx = max;
                     UI(delegate { onValue(c, ok, cu, mx); });
@@ -161,7 +193,7 @@ namespace MonCtl
         {
             _worker.PostLatest(mon + ":" + code, delegate
             {
-                if (Ddc.TrySet(Mon(mon), code, value)) Remember(mon, code, value);
+                if (WithMonitor(mon, delegate (PhysMon m) { return Ddc.TrySet(m, code, value); })) Remember(mon, code, value);
             });
         }
 
@@ -170,11 +202,10 @@ namespace MonCtl
         {
             _worker.Post(delegate
             {
-                var m = Mon(mon);
-                bool ok = Ddc.TrySet(m, code, value);
+                bool ok = WithMonitor(mon, delegate (PhysMon m) { return Ddc.TrySet(m, code, value); });
                 Thread.Sleep(100);
                 uint cur = 0, max = 0;
-                if (ok) ok = Ddc.TryGet(m, code, out cur, out max);
+                if (ok) ok = WithMonitor(mon, delegate (PhysMon m) { return Ddc.TryGet(m, code, out cur, out max); });
                 if (ok) _cache[mon + ":" + code] = new[] { cur, max };
                 UI(delegate { result(ok, cur, max); });
             });
@@ -188,15 +219,14 @@ namespace MonCtl
             {
                 int d = Interlocked.Exchange(ref _pendingStep, 0);
                 if (d == 0) return;
-                var m = Mon(mon);
-                uint cur, max;
-                if (m == null || !CachedGet(mon, m, Ddc.Brightness, out cur, out max))
+                uint cur = 0, max = 0;
+                if (!WithMonitor(mon, delegate (PhysMon pm) { return CachedGet(mon, pm, Ddc.Brightness, out cur, out max); }))
                 {
                     UI(delegate { _osd.ShowText("Monitors neatbild (DDC/CI)"); });
                     return;
                 }
                 int nv = Math.Max(0, Math.Min((int)max, (int)cur + d));
-                if (Ddc.TrySet(m, Ddc.Brightness, (uint)nv)) _cache[mon + ":" + Ddc.Brightness] = new[] { (uint)nv, max };
+                if (WithMonitor(mon, delegate (PhysMon pm) { return Ddc.TrySet(pm, Ddc.Brightness, (uint)nv); })) _cache[mon + ":" + Ddc.Brightness] = new[] { (uint)nv, max };
                 UI(delegate
                 {
                     _osd.ShowValue("Spilgtums", nv, (int)max);
@@ -223,6 +253,23 @@ namespace MonCtl
             });
         }
 
+        // ---------- Game Mode ----------
+
+        public void SetChoice(ChoiceGroup group, string name, uint value)
+        {
+            int mon = SelectedMonitor;
+            _worker.PostLatest("choice:" + group.Code, delegate
+            {
+                bool ok = WithMonitor(mon, delegate (PhysMon m) { return Ddc.TrySet(m, group.Code, value); });
+                if (ok) Remember(mon, group.Code, value);
+                UI(delegate
+                {
+                    _osd.ShowText(ok ? group.Title + ": " + name : group.Title + " neizdevās pārslēgt");
+                    if (_flyout.Visible) _flyout.ReloadValues(); // režīms maina arī krāsas/asumu
+                });
+            });
+        }
+
         // ---------- preseti ----------
 
         public void ApplyPreset(string name)
@@ -232,11 +279,11 @@ namespace MonCtl
             int mon = SelectedMonitor;
             _worker.Post(delegate
             {
-                var m = Mon(mon);
-                bool allOk = m != null;
+                bool allOk = true;
                 foreach (var kv in values)
                 {
-                    if (Ddc.TrySet(m, kv.Key, kv.Value)) Remember(mon, kv.Key, kv.Value);
+                    var item = kv;
+                    if (WithMonitor(mon, delegate (PhysMon m) { return Ddc.TrySet(m, item.Key, item.Value); })) Remember(mon, kv.Key, kv.Value);
                     else allOk = false;
                 }
                 UI(delegate
@@ -255,12 +302,13 @@ namespace MonCtl
             int mon = SelectedMonitor;
             _worker.Post(delegate
             {
-                var m = Mon(mon);
                 var parts = new List<string>();
                 foreach (var code in codes)
                 {
-                    uint cur, max;
-                    if (Ddc.TryGet(m, code, out cur, out max)) parts.Add(code.ToString("X2") + ":" + cur);
+                    uint cur = 0, max = 0;
+                    byte k = code;
+                    if (WithMonitor(mon, delegate (PhysMon m) { return Ddc.TryGet(m, k, out cur, out max); }))
+                        parts.Add(code.ToString("X2") + ":" + cur);
                 }
                 UI(delegate
                 {
@@ -298,6 +346,17 @@ namespace MonCtl
                 else if (key.Equals("brightnessDown", StringComparison.OrdinalIgnoreCase)) action = delegate { StepBrightness(-step); };
                 else if (key.Equals("flyout", StringComparison.OrdinalIgnoreCase)) action = ShowFlyout;
                 else if (key.Equals("monitorOff", StringComparison.OrdinalIgnoreCase)) action = MonitorsOff;
+                else if (key.IndexOf('.') > 0 && ChoiceGroup.Find(key.Substring(0, key.IndexOf('.'))) != null)
+                {
+                    var group = ChoiceGroup.Find(key.Substring(0, key.IndexOf('.')));
+                    string choice = key.Substring(key.IndexOf('.') + 1);
+                    foreach (var ch in Settings.Choices(group))
+                    {
+                        if (!ch.Key.Equals(choice, StringComparison.OrdinalIgnoreCase)) continue;
+                        string n = ch.Key; uint v = ch.Value;
+                        action = delegate { SetChoice(group, n, v); };
+                    }
+                }
                 else if (key.StartsWith("input.", StringComparison.OrdinalIgnoreCase))
                 {
                     string inName = key.Substring(6);
@@ -400,6 +459,18 @@ namespace MonCtl
             }
             presets.Enabled = presets.DropDownItems.Count > 0;
             menu.Items.Add(presets);
+            foreach (var g in ChoiceGroup.All)
+            {
+                var group = g;
+                var sub = new ToolStripMenuItem(group.Title);
+                foreach (var ch in Settings.Choices(group))
+                {
+                    string n = ch.Key; uint v = ch.Value;
+                    sub.DropDownItems.Add(n, null, delegate { SetChoice(group, n, v); });
+                }
+                menu.Items.Add(sub);
+            }
+
             var inputs = new ToolStripMenuItem("Ievade");
             foreach (var inp in Settings.Inputs())
             {

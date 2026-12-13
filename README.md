@@ -1,6 +1,7 @@
 # MonCtl: control your LG monitor without the LG app
 
 **MonCtl** is a small Windows tray app for controlling LG monitor settings from your PC. It handles brightness, contrast, volume, presets, input switching and global hotkeys.
+It also switches LG Game Mode and colour temperature presets.
 It replaces LG OnScreen Control / LG Switch, which is slow, bloated and sends unknown data (telemetry).
 
 **Who it is for:** owners of LG monitors on Windows 10/11 who want to control the monitor from the PC without LG's software.
@@ -31,9 +32,9 @@ The build produces `bin\MonCtl.exe` (the tray app) and `bin\MonCtlCli.exe` (the 
 
 ## Usage
 
-- **Left-click** the tray icon to open a panel with brightness, contrast and volume sliders, input buttons and presets. Arrow keys and the mouse wheel change brightness straight away.
+- **Left-click** the tray icon to open a panel with brightness, contrast and volume sliders, Game Mode and Color temp buttons (the active one is highlighted), input buttons and presets. Arrow keys and the mouse wheel change brightness straight away.
 - **Right-click** the tray icon for a menu with these items:
-  - presets and inputs
+  - presets, Game Mode, Color temp and inputs
   - turn displays off
   - a VCP code window
   - the settings file
@@ -61,10 +62,33 @@ bin\MonCtlCli.exe brightness 40
 bin\MonCtlCli.exe brightness +10
 bin\MonCtlCli.exe preset Nakts
 bin\MonCtlCli.exe get 12
+bin\MonCtlCli.exe gamemode           # show current
+bin\MonCtlCli.exe gamemode FPS
+bin\MonCtlCli.exe colortemp Warm
 bin\MonCtlCli.exe dump
+bin\MonCtlCli.exe watch 300          # print every VCP code that changes (read-only)
 bin\MonCtlCli.exe input "HDMI 1"     # via USB
 bin\MonCtlCli.exe usb caps
 ```
+
+## Game Adjust and Picture Adjust settings (32GX850A)
+
+These were mapped by changing each setting in the monitor's OSD while `MonCtlCli watch` read all VCP codes. The watcher only reads; nothing is written.
+
+| OSD setting | VCP | Read | Write |
+|---|---|---|---|
+| Game Mode | 0x15 | Gamer 1=45, Gamer 2=46, FPS=30, Personalized Picture=65 | **works**: the monitor echoes back the written number |
+| Black Stabilizer | 0xF9 | 0–100 (default 50) | ignored via DP, USB and the LG 0x50 source |
+| Adaptive-Sync | probably 0xF8 | 0/1 | not tested |
+| Color temp | 0x14 (+ 0x69 = Kelvin) | Custom=11, Warm=3, Medium=5, Cool=9 | **works** (OSD confirmed); Manual cannot be selected, other numbers fall back to Custom |
+| Peak Brightness | – | only visible as the effective brightness 0x10 (High 100, Off 96, Low 84) | – |
+| FPS counter | – | not exposed | – |
+
+- Personalized Picture is meant to be set up with LG Switch's "Personalized Picture Wizard". Without the wizard it can still be selected.
+- Switching Game Mode also switches its own colour temperature (0x0C/0x69) and sharpness (0x87).
+- Add more modes in `settings.ini` as `gamemode.<name>=<number>` or `colortemp.<name>=<number>`. To find a mode's number, select it in the OSD and run `MonCtlCli gamemode`.
+- Toggling Adaptive-Sync (or Dual-Mode) restarts the DisplayPort link, and Windows briefly treats the monitor as unplugged. With a second display attached, the desktop and cursor jump there for a moment. MonCtl notices the dropped link and finds the monitor again.
+- Heavy DDC traffic over the video cable makes the USB bridge stop responding, because both share the monitor's DDC bus.
 
 ## Safety
 
