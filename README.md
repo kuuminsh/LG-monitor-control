@@ -86,3 +86,7 @@ vcp(02 04 05 08 10 12 14(05 08 0B) 16 18 1A 52 60(11 12 0F 10) AC AE B2 B6 C0 C6
 - Monitora OSD izvēlnē jābūt ieslēgtam **DDC/CI**.
 - LG aplikāciju vislabāk aizvērt vai atinstalēt, jo divas programmas vienlaikus uz viena DDC kanāla traucē viena otrai.
 - LG monitori atbild arī uz kodiem, kurus patiesībā neatbalsta, tāpēc `dump` sarakstā būs arī „atkritumi”.
+
+## Licence
+
+[MIT](LICENSE). Kodu drīkst brīvi lietot, mainīt un izplatīt. Tas tiek nodots „kā ir”, bez garantijām: vadot monitoru, lieto to uz savu atbildību.
