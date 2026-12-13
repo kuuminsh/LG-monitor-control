@@ -35,6 +35,7 @@ namespace MonCtl
         readonly Label _title;
         readonly ComboBox _monitorBox;
         readonly List<Row> _rows = new List<Row>();
+        readonly ToolTip _tips = new ToolTip();
         readonly FlowLayoutPanel _presets;
         sealed class GroupUi
         {
@@ -243,6 +244,7 @@ namespace MonCtl
             table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(38)));
             table.Size = new Size(_w, S(34));
             table.Margin = Padding.Empty;
+            table.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); // rinda aizpilda visu tabulas augstumu
 
             var name = MakeLabel(label, Theme.Fg);
             name.AutoSize = false;
@@ -252,9 +254,10 @@ namespace MonCtl
             var row = new Row();
             row.Code = code;
             row.Bar = new TrackBar();
-            row.Bar.AutoSize = false;
-            row.Bar.Dock = DockStyle.Fill;
             row.Bar.TickStyle = TickStyle.None;
+            row.Bar.AutoSize = true;                          // dabiskais augstums...
+            row.Bar.Anchor = AnchorStyles.Left | AnchorStyles.Right; // ...un bez Top/Bottom šūnā tiek centrēts vertikāli
+            row.Bar.Margin = Padding.Empty;
             row.Bar.BackColor = Theme.Bg;
             row.Bar.Minimum = 0;
             row.Bar.Maximum = 100;
@@ -273,11 +276,57 @@ namespace MonCtl
                 if (!row.Updating) _app.SetValue(_app.SelectedMonitor, row.Code, (uint)row.Bar.Value);
             };
 
+            // Dubultklikšķis atgriež noklusēto vērtību. Atiestata tikai pēc peles atlaišanas,
+            // lai Windows slīdnis pēc tam to vairs nepabīda (klikšķis uz sliedes pārvieto pirkstiņu).
+            DateTime lastDown = DateTime.MinValue;
+            Point lastPoint = Point.Empty;
+            bool resetOnUp = false;
+            row.Bar.MouseDown += delegate (object sender, MouseEventArgs e)
+            {
+                if (e.Button != MouseButtons.Left) return;
+                var size = SystemInformation.DoubleClickSize;
+                bool quick = (DateTime.Now - lastDown).TotalMilliseconds <= SystemInformation.DoubleClickTime;
+                bool near = Math.Abs(e.X - lastPoint.X) <= size.Width && Math.Abs(e.Y - lastPoint.Y) <= size.Height;
+                if (e.Clicks >= 2 || (quick && near)) { resetOnUp = true; lastDown = DateTime.MinValue; }
+                else { lastDown = DateTime.Now; lastPoint = e.Location; }
+            };
+            row.Bar.MouseUp += delegate
+            {
+                if (!resetOnUp) return;
+                resetOnUp = false;
+                uint def;
+                if (row.Bar.Enabled && _app.Settings.TryGetDefault(row.Code, out def))
+                    row.Bar.Value = (int)Math.Min(def, (uint)row.Bar.Maximum);
+            };
+            uint tipDefault;
+            if (_app.Settings.TryGetDefault(code, out tipDefault))
+                _tips.SetToolTip(row.Bar, "Dubultklikšķis: noklusētā vērtība (" + tipDefault + ")");
+
+            FitTrackBar(row.Bar);
+            table.Height = Math.Max(S(34), row.Bar.Height + S(4));
             table.Controls.Add(name, 0, 0);
             table.Controls.Add(row.Bar, 1, 0);
             table.Controls.Add(row.Value, 2, 0);
             _root.Controls.Add(table);
             _rows.Add(row);
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct RECT { public int Left, Top, Right, Bottom; }
+        [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, ref RECT r);
+
+        /// <summary>
+        /// Windows slīdnis rezervē vietu iedaļām arī ar TickStyle.None, tāpēc redzamā daļa ir kontroles augšā.
+        /// Apgriež kontroles augstumu simetriski ap "pirkstiņu", lai to var centrēt rindā kopā ar tekstu.
+        /// </summary>
+        static void FitTrackBar(TrackBar bar)
+        {
+            var h = bar.Handle; // izveido rokturi, lai varētu jautāt pirkstiņa stāvokli
+            var thumb = new RECT();
+            SendMessage(h, 0x0419 /*TBM_GETTHUMBRECT*/, IntPtr.Zero, ref thumb);
+            if (thumb.Bottom <= thumb.Top) return;
+            bar.AutoSize = false;
+            bar.Height = thumb.Bottom + thumb.Top; // tikpat vietas zem pirkstiņa, cik virs tā
         }
 
         public void SetMonitors(List<string> names, int selected)

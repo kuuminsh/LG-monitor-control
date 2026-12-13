@@ -63,7 +63,7 @@ step=10
 # Karstie taustiņi: Ctrl / Alt / Shift / Win + taustiņš (PageUp, F9, B, 1 ...). Tukšs = izslēgts.
 hotkey.brightnessUp=Ctrl+Alt+PageUp
 hotkey.brightnessDown=Ctrl+Alt+PageDown
-hotkey.flyout=Ctrl+Alt+M
+hotkey.flyout=Ctrl+Alt+Shift+M
 hotkey.monitorOff=
 # Presetu taustiņi: hotkey.preset.<nosaukums>=...
 hotkey.preset.Diena=Ctrl+Alt+1
@@ -90,6 +90,11 @@ colortemp.Custom=11
 colortemp.Warm=3
 colortemp.Medium=5
 colortemp.Cool=9
+
+# Noklusētās vērtības: dubultklikšķis uz slīdņa panelī. default.<VCP kods hex>=<vērtība>
+default.10=100
+default.12=70
+default.62=50
 
 # Kurus VCP kodus (hex) saglabā, spiežot '+ Saglabāt' (10=spilgtums, 12=kontrasts, 62=skaļums, 87=asums)
 presetCodes=10,12
@@ -249,6 +254,18 @@ preset.Nakts=10:25,12:60
                     list.Add(new KeyValuePair<string, uint>(kv.Key, v));
             }
             return list.Count > 0 ? list : group.Defaults();
+        }
+
+        static readonly Dictionary<byte, uint> BuiltinDefaults = new Dictionary<byte, uint>
+        {
+            { Ddc.Brightness, 100 }, { Ddc.Contrast, 70 }, { Ddc.Volume, 50 },
+        };
+
+        /// <summary>Slīdņa noklusētā vērtība: no ini (default.10=100), citādi iebūvētā.</summary>
+        public bool TryGetDefault(byte code, out uint value)
+        {
+            if (uint.TryParse(Get("default." + code.ToString("X2"), ""), out value)) return true;
+            return BuiltinDefaults.TryGetValue(code, out value);
         }
 
         public List<byte> PresetCodes()

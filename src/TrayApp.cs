@@ -52,6 +52,7 @@ namespace MonCtl
             _tray.Icon = Icons.Tray();
             _tray.Text = "MonCtl";
             _tray.ContextMenuStrip = new ContextMenuStrip();
+            _tray.ContextMenuStrip.Renderer = new LeftArrowRenderer();
             _tray.ContextMenuStrip.Opening += delegate { BuildMenu(_tray.ContextMenuStrip); };
             _tray.MouseClick += delegate (object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) ToggleFlyout(); };
             _tray.Visible = true;
@@ -446,16 +447,46 @@ namespace MonCtl
             }
         }
 
+        readonly List<Action> _menuChecks = new List<Action>();
+
+        void RefreshMenuChecks()
+        {
+            foreach (var a in _menuChecks) a();
+        }
+
+        bool Known(int mon, byte code, out uint value)
+        {
+            uint[] c;
+            lock (_cache)
+            {
+                if (_cache.TryGetValue(mon + ":" + code, out c)) { value = c[0]; return true; }
+            }
+            value = 0;
+            return false;
+        }
+
         void BuildMenu(ContextMenuStrip menu)
         {
             menu.Items.Clear();
             menu.Items.Add("Atvērt", null, delegate { ShowFlyout(); }).Font = new Font(menu.Font, FontStyle.Bold);
 
+            int mon = SelectedMonitor;
+            _menuChecks.Clear();
+            var readCodes = new List<byte>();
+
             var presets = new ToolStripMenuItem("Preseti");
             foreach (var name in Settings.PresetNames())
             {
                 string n = name;
-                presets.DropDownItems.Add(n, null, delegate { ApplyPreset(n); });
+                var item = (ToolStripMenuItem)presets.DropDownItems.Add(n, null, delegate { ApplyPreset(n); });
+                var values = Settings.ParsePreset(Settings.Get("preset." + n, ""));
+                foreach (var kv in values) if (!readCodes.Contains(kv.Key)) readCodes.Add(kv.Key);
+                _menuChecks.Add(delegate
+                {
+                    bool all = values.Count > 0;
+                    foreach (var kv in values) { uint v; if (!Known(mon, kv.Key, out v) || v != kv.Value) all = false; }
+                    item.Checked = all;
+                });
             }
             presets.Enabled = presets.DropDownItems.Count > 0;
             menu.Items.Add(presets);
@@ -466,9 +497,11 @@ namespace MonCtl
                 foreach (var ch in Settings.Choices(group))
                 {
                     string n = ch.Key; uint v = ch.Value;
-                    sub.DropDownItems.Add(n, null, delegate { SetChoice(group, n, v); });
+                    var item = (ToolStripMenuItem)sub.DropDownItems.Add(n, null, delegate { SetChoice(group, n, v); });
+                    _menuChecks.Add(delegate { uint cur; item.Checked = Known(mon, group.Code, out cur) && cur == v; });
                 }
                 menu.Items.Add(sub);
+                if (!readCodes.Contains(group.Code)) readCodes.Add(group.Code);
             }
 
             var inputs = new ToolStripMenuItem("Ievade");
@@ -492,6 +525,18 @@ namespace MonCtl
             menu.Items.Add(auto);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Iziet", null, delegate { Quit(); });
+
+            // Atzīmes: uzreiz no zināmajām vērtībām, tad no svaigi nolasītām (OSD varēja tās mainīt)
+            RefreshMenuChecks();
+            if (_monitorNames.Count > 0)
+                ReadValues(mon, readCodes, delegate { }, delegate { if (menu.Visible) RefreshMenuChecks(); });
+
+            // Tekne ir ekrāna labajā malā: apakšizvēlnes atveram pa kreisi
+            foreach (ToolStripItem item in menu.Items)
+            {
+                var mi = item as ToolStripMenuItem;
+                if (mi != null && mi.HasDropDownItems) mi.DropDownDirection = ToolStripDropDownDirection.Left;
+            }
         }
 
         void Quit()
@@ -596,6 +641,26 @@ namespace MonCtl
                 DestroyIcon(h);
                 return icon;
             }
+        }
+    }
+
+    /// <summary>
+    /// Teknes izvēlne atveras ekrāna labajā malā un apakšizvēlnes pa kreisi,
+    /// tāpēc arī bultiņu zīmējam rindas kreisajā pusē (tukšajā ikonu joslā), vērstu pa kreisi.
+    /// </summary>
+    sealed class LeftArrowRenderer : ToolStripProfessionalRenderer
+    {
+        protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
+        {
+            var mi = e.Item as ToolStripMenuItem;
+            if (mi != null && mi.HasDropDownItems && mi.DropDownDirection == ToolStripDropDownDirection.Left)
+            {
+                var r = e.ArrowRectangle;
+                int margin = mi.Height; // ikonu josla ir aptuveni rindas augstuma platumā
+                e.ArrowRectangle = new Rectangle(Math.Max(0, (margin - r.Width) / 2), r.Top, r.Width, r.Height);
+                e.Direction = ArrowDirection.Left;
+            }
+            base.OnRenderArrow(e);
         }
     }
 }

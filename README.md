@@ -32,7 +32,7 @@ The build produces `bin\MonCtl.exe` (the tray app) and `bin\MonCtlCli.exe` (the 
 
 ## Usage
 
-- **Left-click** the tray icon to open a panel with brightness, contrast and volume sliders, Game Mode and Color temp buttons (the active one is highlighted), input buttons and presets. Arrow keys and the mouse wheel change brightness straight away.
+- **Left-click** the tray icon to open a panel with brightness, contrast and volume sliders, Game Mode and Color temp buttons (the active one is highlighted), input buttons and presets. Arrow keys and the mouse wheel change brightness straight away. **Double-click** a slider to reset it to its default (`default.<code>=<value>` in `settings.ini`; built-in: brightness 100, contrast 70, volume 50).
 - **Right-click** the tray icon for a menu with these items:
   - presets, Game Mode, Color temp and inputs
   - turn displays off
@@ -46,7 +46,7 @@ Default hotkeys, which you can change in `%APPDATA%\MonCtl\settings.ini`:
 | Keys | Action |
 |---|---|
 | Ctrl+Alt+PageUp / PageDown | brightness ±10 |
-| Ctrl+Alt+M | open the panel |
+| Ctrl+Alt+Shift+M | open the panel |
 | Ctrl+Alt+1 / 2 | presets "Diena" (day) / "Nakts" (night) |
 
 ### Presets
